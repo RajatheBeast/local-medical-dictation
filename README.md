@@ -4,31 +4,6 @@ A 100% offline, native macOS SwiftUI app for turning rough or semi-organized cli
 
 **Zero patient data (PHI) ever leaves your Mac.** Both speech-to-text and clinical note generation run strictly on-device.
 
----
-
-## Features
-
-- **100% Local AI Pipeline**:
-  - **Note Generation**: [`qwen3:8b`](https://ollama.com/library/qwen3) via local [Ollama](https://ollama.com/) (`http://127.0.0.1:11434`, ~20–30 tok/s on M1 Pro 16 GB).
-  - **Medical Voice Dictation**: [`whisper.cpp`](https://github.com/ggml-org/whisper.cpp) (`whisper-cli` with Apple Silicon Metal acceleration) using `ggml-large-v3-turbo-q5_0.bin` (~547 MB) seeded with an Internal Medicine / CTU medical vocabulary prompt (`--carry-initial-prompt`). Temporary WAV recordings are automatically deleted immediately after transcription.
-- **IBM Carbon Design System Interface**:
-  - **UI Shell Header**: Crisp dark `#161616` navigation bar with **Scribe (`⌘1`)** and **History (`⌘2`)** tabs, a **`+ New Dictation (`⌘N`)`** button, model picker, and offline status indicator.
-  - **Two-Pane Scribe Workspace**: Left pane for local Whisper dictation (`⇧⌘D`) or pasted notes + right pane for the live-streaming editable CTU Admission Note with one-click **Copy Note (`⇧⌘C`)**.
-  - **Local History Tab**: Automatically saves every generated note locally (`~/Library/Application Support/CTUScribe/history.json`, owner-only `0600` permissions) with instant search, original-dictation vs. generated-note preview, copy, delete, and **Open in Scribe** to resume editing.
-  - **New Dictation (`⌘N`)**: Saves your current note to History and resets the workspace cleanly for the next patient.
-- **Draft Impression & Plan Toggle**:
-  - **ON**: Prioritizes your dictated assessment/plan first, incorporates dictated lab values into the relevant issues, and drafts a structured Canadian IM R1 starting scaffold (etiology differential, status, inpatient workup, Canadian SI targets such as Hgb > 70 g/L) for briefly noted issues.
-  - **OFF (Scribe Only)**: Organizes your dictation cleanly and still lists every `# Issue` mentioned in point form without adding unmentioned plans or workup.
-- **EMR-Ready Formatting**:
-  - Always generates an `ID:` statement.
-  - Preserves EMR smartphrases verbatim (`[Home Medications]`, `,,meds`, `[Active Allergies ST]`, `[Code Status Order ST]`, `,,mh_vitals`, `,,all_labs24`, `*cultures`, `,,all_imaging48`, `IMPROVE score _▼. Plan: _▼.`).
-  - Keeps `Laboratory Investigations:` clean with only `,,all_labs24` so you can pull all labs with your EMR dot command, while still using dictated labs in your HPI and Assessment/Plan.
-  - Under `Physical Exam:`, includes only systems/findings you actually dictated (no unmentioned boilerplate).
-  - Plain-text output with no Markdown bolding.
-- **Customizable Template & Model Picker**: Edit your note template, medical vocabulary prompt, or switch between any locally installed Ollama models from the toolbar.
-
----
-
 ## Requirements
 
 - **macOS 14 (Sonoma) or newer** on **Apple Silicon** (M1/M2/M3/M4, **16 GB RAM recommended**)
