@@ -2,6 +2,13 @@ import AppKit
 import Foundation
 import SwiftUI
 
+enum AppTab: String, CaseIterable, Identifiable {
+    case scribe = "Scribe"
+    case history = "History"
+
+    var id: String { rawValue }
+}
+
 enum OllamaConnectionState: Equatable {
     case checking
     case connected
@@ -10,8 +17,10 @@ enum OllamaConnectionState: Equatable {
 
 @MainActor
 final class ScribeViewModel: ObservableObject {
+    @Published var selectedTab: AppTab = .scribe
     @Published var inputText: String = ""
     @Published var outputText: String = ""
+    @Published var currentHistoryID: UUID?
     @Published var availableModels: [OllamaModelInfo] = []
     @Published var connectionState: OllamaConnectionState = .checking
     @Published var isGenerating: Bool = false
@@ -21,14 +30,43 @@ final class ScribeViewModel: ObservableObject {
     @Published var generationStats: String?
     @Published var showingTemplateSheet: Bool = false
 
+    // History tab UI state (kept on ViewModel to avoid @State macro issues on CLT builds)
+    @Published var historySearchQuery: String = ""
+    @Published var selectedHistoryID: UUID?
+    @Published var historyDetailMode: Int = 0 // 0 = Generated Note, 1 = Original Dictation
+    @Published var copiedHistoryID: UUID?
+    @Published var showingClearHistoryConfirm: Bool = false
+
     let settings: ScribeSettings
     let dictation: DictationService
+    let history: HistoryStore
     private let ollama = OllamaClient()
     private var generationTask: Task<Void, Never>?
 
-    init(settings: ScribeSettings, dictation: DictationService) {
+    init(settings: ScribeSettings, dictation: DictationService, history: HistoryStore) {
         self.settings = settings
         self.dictation = dictation
+        self.history = history
+        self.selectedHistoryID = history.entries.first?.id
+    }
+
+    var filteredHistory: [NoteHistoryEntry] {
+        let query = historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return history.entries }
+        return history.entries.filter { entry in
+            entry.title.lowercased().contains(query)
+                || entry.attendingName.lowercased().contains(query)
+                || entry.inputText.lowercased().contains(query)
+                || entry.outputText.lowercased().contains(query)
+                || entry.modelUsed.lowercased().contains(query)
+        }
+    }
+
+    var selectedHistoryEntry: NoteHistoryEntry? {
+        if let id = selectedHistoryID, let match = filteredHistory.first(where: { $0.id == id }) {
+            return match
+        }
+        return filteredHistory.first
     }
 
     func refreshOllama() async {
@@ -86,6 +124,7 @@ final class ScribeViewModel: ObservableObject {
                 }
             }
         } else {
+            selectedTab = .scribe
             Task {
                 do {
                     try await dictation.startRecording()
@@ -119,6 +158,7 @@ final class ScribeViewModel: ObservableObject {
         let model = settings.selectedModel
         let baseURL = settings.ollamaBaseURL
         let temp = settings.temperature
+        let draftedAP = settings.attemptImpressionAndPlan
         let startTime = Date()
 
         generationTask = Task {
@@ -156,6 +196,11 @@ final class ScribeViewModel: ObservableObject {
                 } else {
                     generationStats = String(format: "%.1fs · %@", elapsed, model)
                 }
+
+                if !outputText.isEmpty {
+                    saveCurrentToHistory(modelOverride: model, draftedOverride: draftedAP)
+                    statusNote = "Saved to History."
+                }
             } catch {
                 if !Task.isCancelled {
                     errorMessage = error.localizedDescription
@@ -173,9 +218,101 @@ final class ScribeViewModel: ObservableObject {
         statusNote = "Generation stopped."
     }
 
+    /// Saves the current dictation/note into local History (if non-empty).
+    func saveCurrentToHistory(modelOverride: String? = nil, draftedOverride: Bool? = nil) {
+        let trimmedIn = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedOut = outputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedIn.isEmpty || !trimmedOut.isEmpty else { return }
+
+        let now = Date()
+        let entryID = currentHistoryID ?? UUID()
+        let existingCreated = history.entries.first(where: { $0.id == entryID })?.createdAt ?? now
+
+        let entry = NoteHistoryEntry(
+            id: entryID,
+            createdAt: existingCreated,
+            updatedAt: now,
+            title: NoteHistoryEntry.deriveTitle(outputText: trimmedOut, inputText: trimmedIn),
+            attendingName: settings.attendingName,
+            inputText: inputText,
+            outputText: outputText,
+            modelUsed: modelOverride ?? settings.selectedModel,
+            draftedImpressionAndPlan: draftedOverride ?? settings.attemptImpressionAndPlan,
+            generationStats: generationStats
+        )
+
+        currentHistoryID = entryID
+        history.upsert(entry)
+        selectedHistoryID = entryID
+    }
+
+    /// Saves any active note to History and resets the workspace for a brand-new patient dictation.
+    func startNewDictation() {
+        if isGenerating {
+            stopGeneration()
+        }
+        if dictation.isRecording {
+            dictation.cancelRecording()
+        }
+
+        let hadContent = !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !outputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if hadContent {
+            saveCurrentToHistory()
+        }
+
+        currentHistoryID = nil
+        inputText = ""
+        outputText = ""
+        errorMessage = nil
+        generationStats = nil
+        selectedTab = .scribe
+        statusNote = hadContent ? "Previous note saved to History · Ready for new dictation." : "Ready for new dictation."
+    }
+
+    /// Loads a historical entry back into the Scribe editor.
+    func openHistoryEntry(_ entry: NoteHistoryEntry) {
+        if isGenerating { stopGeneration() }
+        if dictation.isRecording { dictation.cancelRecording() }
+
+        // Save current note first if switching away from another entry
+        if currentHistoryID != entry.id {
+            saveCurrentToHistory()
+        }
+
+        currentHistoryID = entry.id
+        inputText = entry.inputText
+        outputText = entry.outputText
+        settings.attendingName = entry.attendingName
+        generationStats = entry.generationStats
+        errorMessage = nil
+        statusNote = "Loaded from History (\(entry.shortDate))."
+        selectedTab = .scribe
+    }
+
+    func deleteHistoryEntry(_ entry: NoteHistoryEntry) {
+        if currentHistoryID == entry.id {
+            currentHistoryID = nil
+        }
+        history.delete(id: entry.id)
+        if selectedHistoryID == entry.id {
+            selectedHistoryID = filteredHistory.first?.id
+        }
+    }
+
+    func clearAllHistory() {
+        history.clearAll()
+        currentHistoryID = nil
+        selectedHistoryID = nil
+        showingClearHistoryConfirm = false
+    }
+
     func copyOutputToClipboard() {
         let trimmed = outputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+
+        // Also persist any manual right-pane edits when copying
+        saveCurrentToHistory()
 
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -188,7 +325,27 @@ final class ScribeViewModel: ObservableObject {
         }
     }
 
+    func copyHistoryEntry(_ entry: NoteHistoryEntry) {
+        let text = entry.outputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? entry.inputText
+            : entry.outputText
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+
+        copiedHistoryID = entry.id
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if copiedHistoryID == entry.id {
+                copiedHistoryID = nil
+            }
+        }
+    }
+
     func loadSampleCase() {
+        startNewDictation()
         inputText = DefaultTemplate.sampleDictation
         if settings.attendingName.isEmpty {
             settings.attendingName = "Smith"
@@ -197,11 +354,12 @@ final class ScribeViewModel: ObservableObject {
         errorMessage = nil
     }
 
-    func clearAll() {
+    func clearCurrentWorkspaceWithoutSaving() {
         stopGeneration()
         if dictation.isRecording {
             dictation.cancelRecording()
         }
+        currentHistoryID = nil
         inputText = ""
         outputText = ""
         errorMessage = nil
@@ -225,7 +383,6 @@ final class ScribeViewModel: ObservableObject {
             if let end = result.range(of: "</think>", range: start.upperBound..<result.endIndex) {
                 result.removeSubrange(start.lowerBound..<end.upperBound)
             } else {
-                // Still inside an unfinished think block
                 result.removeSubrange(start.lowerBound..<result.endIndex)
                 break
             }

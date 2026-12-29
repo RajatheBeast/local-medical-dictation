@@ -11,9 +11,11 @@ A 100% offline, native macOS SwiftUI app for turning rough or semi-organized cli
 - **100% Local AI Pipeline**:
   - **Note Generation**: [`qwen3:8b`](https://ollama.com/library/qwen3) via local [Ollama](https://ollama.com/) (`http://127.0.0.1:11434`, ~20–30 tok/s on M1 Pro 16 GB).
   - **Medical Voice Dictation**: [`whisper.cpp`](https://github.com/ggml-org/whisper.cpp) (`whisper-cli` with Apple Silicon Metal acceleration) using `ggml-large-v3-turbo-q5_0.bin` (~547 MB) seeded with an Internal Medicine / CTU medical vocabulary prompt (`--carry-initial-prompt`). Temporary WAV recordings are automatically deleted immediately after transcription.
-- **Two-Pane Clinical Workflow**:
-  - **Left Pane**: Dictate directly via local Whisper (`⇧⌘D`), use macOS Dictation, or paste rough notes; quick Attending field (`Dr. ___`).
-  - **Right Pane**: Live-streaming editable CTU Admission Note with one-click **Copy Note (`⇧⌘C`)** ready for your EMR.
+- **IBM Carbon Design System Interface**:
+  - **UI Shell Header**: Crisp dark `#161616` navigation bar with **Scribe (`⌘1`)** and **History (`⌘2`)** tabs, a **`+ New Dictation (`⌘N`)`** button, model picker, and offline status indicator.
+  - **Two-Pane Scribe Workspace**: Left pane for local Whisper dictation (`⇧⌘D`) or pasted notes + right pane for the live-streaming editable CTU Admission Note with one-click **Copy Note (`⇧⌘C`)**.
+  - **Local History Tab**: Automatically saves every generated note locally (`~/Library/Application Support/CTUScribe/history.json`, owner-only `0600` permissions) with instant search, original-dictation vs. generated-note preview, copy, delete, and **Open in Scribe** to resume editing.
+  - **New Dictation (`⌘N`)**: Saves your current note to History and resets the workspace cleanly for the next patient.
 - **Draft Impression & Plan Toggle**:
   - **ON**: Prioritizes your dictated assessment/plan first, incorporates dictated lab values into the relevant issues, and drafts a structured Canadian IM R1 starting scaffold (etiology differential, status, inpatient workup, Canadian SI targets such as Hgb > 70 g/L) for briefly noted issues.
   - **OFF (Scribe Only)**: Organizes your dictation cleanly and still lists every `# Issue` mentioned in point form without adding unmentioned plans or workup.
@@ -86,10 +88,11 @@ Then open **Local Medical Dictation** from Spotlight or `/Applications`.
 
 | Shortcut | Action |
 |---|---|
+| `⌘N` | Save current note to History & start New Dictation |
 | `⇧⌘D` | Start / Stop local Whisper medical dictation |
 | `⌘↩` | Generate CTU Admission Note |
 | `⇧⌘C` | Copy generated note to clipboard |
-| `⌘N` | Clear input & output for a new patient |
+| `⌘1` / `⌘2` | Switch between Scribe and History tabs |
 | `⌘,` | Open Template, Whisper & Ollama settings |
 
 ---
