@@ -1,0 +1,12 @@
+# SwiftPM build artifacts
+.build/
+.swiftpm/
+Package.resolved
+
+# Built app bundles (generated locally by scripts/build-app.sh)
+dist/
+
+# macOS clutter
+.DS_Store
+*.swp
+*~
